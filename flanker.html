@@ -1,0 +1,477 @@
+```html
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+<meta charset="UTF-8">
+
+<script src="https://unpkg.com/jspsych@8.2.1"></script>
+<script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@2.1.0"></script>
+
+<link
+href="https://unpkg.com/jspsych@8.2.1/css/jspsych.css"
+rel="stylesheet">
+
+<title>Flanker Task</title>
+
+</head>
+
+<body></body>
+
+<script>
+
+//////////////////////////////////////////////////
+// 参加者情報
+//////////////////////////////////////////////////
+
+const participant_info = {
+
+  participant_id:
+    prompt("参加者IDを入力してください"),
+
+  age:
+    prompt("年齢を入力してください"),
+
+  gender:
+    prompt("性別を入力してください")
+
+};
+
+//////////////////////////////////////////////////
+// jsPsych初期化
+//////////////////////////////////////////////////
+
+const jsPsych = initJsPsych({
+
+  on_finish: function(){
+
+    //////////////////////////////////////////////////
+    // 正答試行
+    //////////////////////////////////////////////////
+
+    const correct_trials =
+
+      jsPsych.data.get()
+      .filter({phase:'test'})
+      .filter({correct:true});
+
+    //////////////////////////////////////////////////
+    // Congruent RT
+    //////////////////////////////////////////////////
+
+    const congruent_rt =
+
+      correct_trials
+      .filter({condition:'congruent'})
+      .select('rt')
+      .mean();
+
+    //////////////////////////////////////////////////
+    // Incongruent RT
+    //////////////////////////////////////////////////
+
+    const incongruent_rt =
+
+      correct_trials
+      .filter({condition:'incongruent'})
+      .select('rt')
+      .mean();
+
+    //////////////////////////////////////////////////
+    // Flanker Effect
+    //////////////////////////////////////////////////
+
+    const flanker_effect =
+
+      incongruent_rt -
+      congruent_rt;
+
+    //////////////////////////////////////////////////
+    // Accuracy
+    //////////////////////////////////////////////////
+
+    const accuracy =
+
+      jsPsych.data.get()
+      .filter({phase:'test'})
+      .select('correct')
+      .mean();
+
+    //////////////////////////////////////////////////
+    // 保存用プロパティ
+    //////////////////////////////////////////////////
+
+    jsPsych.data.addProperties({
+
+      congruent_rt:
+        congruent_rt,
+
+      incongruent_rt:
+        incongruent_rt,
+
+      flanker_effect:
+        flanker_effect
+
+    });
+
+    //////////////////////////////////////////////////
+    // 結果表示
+    //////////////////////////////////////////////////
+
+    alert(
+
+      "実験終了\n\n" +
+
+      "正答率: " +
+
+      (accuracy*100).toFixed(1) +
+
+      "%\n\n" +
+
+      "Congruent RT: " +
+
+      congruent_rt.toFixed(1) +
+
+      " ms\n" +
+
+      "Incongruent RT: " +
+
+      incongruent_rt.toFixed(1) +
+
+      " ms\n\n" +
+
+      "Flanker Effect: " +
+
+      flanker_effect.toFixed(1) +
+
+      " ms"
+
+    );
+
+    //////////////////////////////////////////////////
+    // CSV保存
+    //////////////////////////////////////////////////
+
+    jsPsych.data.get().localSave(
+      'csv',
+      participant_info.participant_id +
+      '_flanker.csv'
+    );
+
+  }
+
+});
+
+//////////////////////////////////////////////////
+// 全データに参加者情報付与
+//////////////////////////////////////////////////
+
+jsPsych.data.addProperties(
+  participant_info
+);
+
+//////////////////////////////////////////////////
+// 条件
+//////////////////////////////////////////////////
+
+const conditions = [
+
+  {
+    stimulus:"<<<<<",
+    correct_response:"f",
+    condition:"congruent"
+  },
+
+  {
+    stimulus:">>>>>",
+    correct_response:"j",
+    condition:"congruent"
+  },
+
+  {
+    stimulus:"<<><<",
+    correct_response:"j",
+    condition:"incongruent"
+  },
+
+  {
+    stimulus:">><>>",
+    correct_response:"f",
+    condition:"incongruent"
+  }
+
+];
+
+//////////////////////////////////////////////////
+// タイムライン
+//////////////////////////////////////////////////
+
+const timeline = [];
+
+//////////////////////////////////////////////////
+// 教示
+//////////////////////////////////////////////////
+
+timeline.push({
+
+  type: jsPsychHtmlKeyboardResponse,
+
+  stimulus: `
+  <h2>フランカー課題</h2>
+
+  <p>
+  中央の矢印の向きを判断してください
+  </p>
+
+  <p>
+  Fキー = 左
+  <br>
+  Jキー = 右
+  </p>
+
+  <p>
+  できるだけ速く正確に回答してください
+  </p>
+
+  <p>
+  キーを押して開始
+  </p>
+  `
+});
+
+//////////////////////////////////////////////////
+// 試行生成関数
+//////////////////////////////////////////////////
+
+function makeProcedure(
+  timeline_variables,
+  phase
+){
+
+  return {
+
+    timeline:[
+
+      //////////////////////////////////////////////////
+      // 注視点
+      //////////////////////////////////////////////////
+
+      {
+        type:
+          jsPsychHtmlKeyboardResponse,
+
+        stimulus:
+          '<div style="font-size:50px;">+</div>',
+
+        choices:[],
+
+        trial_duration:500
+      },
+
+      //////////////////////////////////////////////////
+      // 刺激
+      //////////////////////////////////////////////////
+
+      {
+        type:
+          jsPsychHtmlKeyboardResponse,
+
+        stimulus:function(){
+
+          const stim =
+            jsPsych
+            .evaluateTimelineVariable(
+              'stimulus'
+            );
+
+          return `
+          <div style="
+            font-size:70px;
+            letter-spacing:6px;
+          ">
+            ${stim}
+          </div>
+          `;
+        },
+
+        choices:['f','j'],
+
+        trial_duration:1500,
+
+        data:{
+
+          phase:phase,
+
+          condition:
+            jsPsych.timelineVariable(
+              'condition'
+            ),
+
+          correct_response:
+            jsPsych.timelineVariable(
+              'correct_response'
+            )
+
+        },
+
+        on_finish:function(data){
+
+          data.correct =
+
+            data.response ===
+            data.correct_response;
+        }
+      },
+
+      //////////////////////////////////////////////////
+      // フィードバック
+      //////////////////////////////////////////////////
+
+      {
+        type:
+          jsPsychHtmlKeyboardResponse,
+
+        stimulus:function(){
+
+          const last =
+
+            jsPsych.data.get()
+            .last(1)
+            .values()[0];
+
+          return last.correct
+
+          ? '<div style="font-size:60px;">○</div>'
+
+          : '<div style="font-size:60px;">×</div>';
+
+        },
+
+        choices:[],
+
+        trial_duration:500
+      }
+
+    ],
+
+    timeline_variables:
+      timeline_variables
+
+  };
+
+}
+
+//////////////////////////////////////////////////
+// 練習
+//////////////////////////////////////////////////
+
+const practice_trials =
+
+  jsPsych.randomization.repeat(
+    conditions,
+    4
+  );
+
+timeline.push(
+
+  makeProcedure(
+    practice_trials,
+    'practice'
+  )
+
+);
+
+//////////////////////////////////////////////////
+// 練習終了
+//////////////////////////////////////////////////
+
+timeline.push({
+
+  type: jsPsychHtmlKeyboardResponse,
+
+  stimulus:function(){
+
+    const acc =
+
+      jsPsych.data.get()
+      .filter({
+        phase:'practice'
+      })
+      .select('correct')
+      .mean();
+
+    return `
+
+      <h2>練習終了</h2>
+
+      <p>
+      正答率:
+      ${(acc*100).toFixed(1)}%
+      </p>
+
+      <p>
+      本試行を開始します
+      </p>
+
+      <p>
+      キーを押してください
+      </p>
+
+    `;
+  }
+
+});
+
+//////////////////////////////////////////////////
+// 本試行
+//////////////////////////////////////////////////
+
+const test_trials =
+
+  jsPsych.randomization.repeat(
+    conditions,
+    20
+  );
+
+timeline.push(
+
+  makeProcedure(
+    test_trials,
+    'test'
+  )
+
+);
+
+//////////////////////////////////////////////////
+// 終了
+//////////////////////////////////////////////////
+
+timeline.push({
+
+  type: jsPsychHtmlKeyboardResponse,
+
+  stimulus:`
+
+    <h2>終了です</h2>
+
+    <p>
+    ご協力ありがとうございました
+    </p>
+
+    <p>
+    キーを押してください
+    </p>
+
+  `
+});
+
+//////////////////////////////////////////////////
+// 実行
+//////////////////////////////////////////////////
+
+jsPsych.run(timeline);
+
+</script>
+
+</html>
+```
