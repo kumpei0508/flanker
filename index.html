@@ -1,18 +1,79 @@
-```html
 <!DOCTYPE html>
 <html lang="ja">
 
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 
 <script src="https://unpkg.com/jspsych@8.2.1"></script>
 <script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@2.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
-<link
-href="https://unpkg.com/jspsych@8.2.1/css/jspsych.css"
-rel="stylesheet">
+<link href="https://unpkg.com/jspsych@8.2.1/css/jspsych.css" rel="stylesheet">
 
 <title>Flanker Task</title>
+
+<style>
+  body {
+    font-family: sans-serif;
+    text-align: center;
+    margin: 0;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .instruction {
+    font-size: clamp(20px, 5vw, 30px);
+    line-height: 1.7;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+
+  .instruction h2 {
+    font-size: clamp(30px, 7vw, 42px);
+  }
+
+  .stimulus {
+    font-size: clamp(56px, 14vw, 90px);
+    letter-spacing: 6px;
+    font-weight: bold;
+  }
+
+  .download-btn {
+    font-size: clamp(22px, 5vw, 32px);
+    font-weight: bold;
+    padding: 18px 36px;
+    border-radius: 14px;
+    border: 3px solid #222;
+    background: #f5f5f5;
+    color: #111;
+    min-width: 180px;
+    min-height: 70px;
+    margin-top: 20px;
+    cursor: pointer;
+  }
+
+  .result {
+    font-size: clamp(18px, 4.5vw, 26px);
+    line-height: 1.7;
+    text-align: center;
+    padding: 20px;
+  }
+
+  table {
+    margin: 20px auto;
+    border-collapse: collapse;
+    font-size: clamp(14px, 3.5vw, 20px);
+  }
+
+  th, td {
+    border: 1px solid #999;
+    padding: 8px 12px;
+  }
+</style>
 
 </head>
 
@@ -21,21 +82,17 @@ rel="stylesheet">
 <script>
 
 //////////////////////////////////////////////////
-// 参加者情報
+// 設定
 //////////////////////////////////////////////////
 
-const participant_info = {
+const FIXATION_TIME = 500;
+const STIMULUS_TIME = 1500;
 
-  participant_id:
-    prompt("参加者IDを入力してください"),
+const PRACTICE_REPETITIONS = 4;  // 4条件 × 4 = 16試行
+const TEST_REPETITIONS = 20;     // 4条件 × 20 = 80試行
 
-  age:
-    prompt("年齢を入力してください"),
-
-  gender:
-    prompt("性別を入力してください")
-
-};
+let finalSummary = null;
+let finalTrialData = null;
 
 //////////////////////////////////////////////////
 // jsPsych初期化
@@ -45,130 +102,113 @@ const jsPsych = initJsPsych({
 
   on_finish: function(){
 
-    //////////////////////////////////////////////////
-    // 正答試行
-    //////////////////////////////////////////////////
+    const test_data = jsPsych.data.get().filter({phase:'test'});
+    const practice_data = jsPsych.data.get().filter({phase:'practice'});
 
-    const correct_trials =
+    const correct_trials = test_data.filter({correct:true});
 
-      jsPsych.data.get()
-      .filter({phase:'test'})
-      .filter({correct:true});
+    const congruent_correct = correct_trials.filter({condition:'congruent'});
+    const incongruent_correct = correct_trials.filter({condition:'incongruent'});
 
-    //////////////////////////////////////////////////
-    // Congruent RT
-    //////////////////////////////////////////////////
+    const congruent_rt = congruent_correct.select('rt').mean();
+    const incongruent_rt = incongruent_correct.select('rt').mean();
+    const flanker_effect = incongruent_rt - congruent_rt;
 
-    const congruent_rt =
+    const accuracy = test_data.select('correct').mean();
+    const practice_accuracy = practice_data.select('correct').mean();
 
-      correct_trials
-      .filter({condition:'congruent'})
-      .select('rt')
-      .mean();
+    const congruent_accuracy = test_data.filter({condition:'congruent'}).select('correct').mean();
+    const incongruent_accuracy = test_data.filter({condition:'incongruent'}).select('correct').mean();
 
-    //////////////////////////////////////////////////
-    // Incongruent RT
-    //////////////////////////////////////////////////
+    finalSummary = [{
+      practice_trials: practice_data.count(),
+      practice_accuracy_percent: round1(practice_accuracy * 100),
+      test_trials: test_data.count(),
+      test_accuracy_percent: round1(accuracy * 100),
+      congruent_accuracy_percent: round1(congruent_accuracy * 100),
+      incongruent_accuracy_percent: round1(incongruent_accuracy * 100),
+      congruent_rt_ms_correct_only: round1(congruent_rt),
+      incongruent_rt_ms_correct_only: round1(incongruent_rt),
+      flanker_effect_ms: round1(flanker_effect)
+    }];
 
-    const incongruent_rt =
-
-      correct_trials
-      .filter({condition:'incongruent'})
-      .select('rt')
-      .mean();
-
-    //////////////////////////////////////////////////
-    // Flanker Effect
-    //////////////////////////////////////////////////
-
-    const flanker_effect =
-
-      incongruent_rt -
-      congruent_rt;
-
-    //////////////////////////////////////////////////
-    // Accuracy
-    //////////////////////////////////////////////////
-
-    const accuracy =
-
-      jsPsych.data.get()
-      .filter({phase:'test'})
-      .select('correct')
-      .mean();
-
-    //////////////////////////////////////////////////
-    // 保存用プロパティ
-    //////////////////////////////////////////////////
-
-    jsPsych.data.addProperties({
-
-      congruent_rt:
-        congruent_rt,
-
-      incongruent_rt:
-        incongruent_rt,
-
-      flanker_effect:
-        flanker_effect
-
+    finalTrialData = jsPsych.data.get().filterCustom(function(trial){
+      return trial.phase === 'practice' || trial.phase === 'test';
+    }).values().map(function(trial, index){
+      return {
+        trial_number: index + 1,
+        phase: trial.phase,
+        condition: trial.condition,
+        stimulus: trial.stimulus_string,
+        correct_response: trial.correct_response,
+        response: trial.response,
+        correct: trial.correct,
+        rt_ms: trial.rt
+      };
     });
 
-    //////////////////////////////////////////////////
-    // 結果表示
-    //////////////////////////////////////////////////
-
-    alert(
-
-      "実験終了\n\n" +
-
-      "正答率: " +
-
-      (accuracy*100).toFixed(1) +
-
-      "%\n\n" +
-
-      "Congruent RT: " +
-
-      congruent_rt.toFixed(1) +
-
-      " ms\n" +
-
-      "Incongruent RT: " +
-
-      incongruent_rt.toFixed(1) +
-
-      " ms\n\n" +
-
-      "Flanker Effect: " +
-
-      flanker_effect.toFixed(1) +
-
-      " ms"
-
-    );
-
-    //////////////////////////////////////////////////
-    // CSV保存
-    //////////////////////////////////////////////////
-
-    jsPsych.data.get().localSave(
-      'csv',
-      participant_info.participant_id +
-      '_flanker.csv'
-    );
-
+    showResults(finalSummary[0]);
   }
 
 });
 
 //////////////////////////////////////////////////
-// 全データに参加者情報付与
+// 補助関数
 //////////////////////////////////////////////////
 
-jsPsych.data.addProperties(
-  participant_info
-);
+function round1(x){
+  if (x === null || x === undefined || Number.isNaN(x)) return "";
+  return Math.round(x * 10) / 10;
+}
+
+function downloadExcel(){
+
+  const wb = XLSX.utils.book_new();
+
+  const summary_ws = XLSX.utils.json_to_sheet(finalSummary);
+  XLSX.utils.book_append_sheet(wb, summary_ws, "summary");
+
+  const trial_ws = XLSX.utils.json_to_sheet(finalTrialData);
+  XLSX.utils.book_append_sheet(wb, trial_ws, "trial_data");
+
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const timestamp =
+    now.getFullYear() +
+    pad(now.getMonth() + 1) +
+    pad(now.getDate()) + "_" +
+    pad(now.getHours()) +
+    pad(now.getMinutes()) +
+    pad(now.getSeconds());
+
+  XLSX.writeFile(wb, "flanker_results_" + timestamp + ".xlsx");
+}
+
+window.downloadExcel = downloadExcel;
+
+function showResults(summary){
+
+  document.body.innerHTML = `
+    <div class="result">
+      <h2>結果</h2>
+
+      <table>
+        <tr><th>指標</th><th>結果</th></tr>
+        <tr><td>練習試行数</td><td>${summary.practice_trials}</td></tr>
+        <tr><td>練習正答率</td><td>${summary.practice_accuracy_percent}%</td></tr>
+        <tr><td>本試行数</td><td>${summary.test_trials}</td></tr>
+        <tr><td>本試行正答率</td><td>${summary.test_accuracy_percent}%</td></tr>
+        <tr><td>一致条件 正答率</td><td>${summary.congruent_accuracy_percent}%</td></tr>
+        <tr><td>不一致条件 正答率</td><td>${summary.incongruent_accuracy_percent}%</td></tr>
+        <tr><td>一致条件 RT（正答のみ）</td><td>${summary.congruent_rt_ms_correct_only} ms</td></tr>
+        <tr><td>不一致条件 RT（正答のみ）</td><td>${summary.incongruent_rt_ms_correct_only} ms</td></tr>
+        <tr><td>Flanker Effect</td><td>${summary.flanker_effect_ms} ms</td></tr>
+      </table>
+
+      <button class="download-btn" onclick="downloadExcel()">Excelをダウンロード</button>
+    </div>
+  `;
+}
 
 //////////////////////////////////////////////////
 // 条件
@@ -217,26 +257,26 @@ timeline.push({
   type: jsPsychHtmlKeyboardResponse,
 
   stimulus: `
-  <h2>フランカー課題</h2>
+  <div class="instruction">
+    <h2>フランカー課題</h2>
 
-  <p>
-  中央の矢印の向きを判断してください
-  </p>
+    <p>中央の矢印の向きを判断してください。</p>
 
-  <p>
-  Fキー = 左
-  <br>
-  Jキー = 右
-  </p>
+    <p>
+    Fキー = 左<br>
+    Jキー = 右
+    </p>
 
-  <p>
-  できるだけ速く正確に回答してください
-  </p>
+    <p>できるだけ速く、正確に回答してください。</p>
 
-  <p>
-  キーを押して開始
-  </p>
-  `
+    <p>最初に練習を行います。</p>
+
+    <p>いずれかのキーを押すと練習を開始します。</p>
+  </div>
+  `,
+
+  choices: "ALL_KEYS"
+
 });
 
 //////////////////////////////////////////////////
@@ -263,9 +303,9 @@ function makeProcedure(
         stimulus:
           '<div style="font-size:50px;">+</div>',
 
-        choices:[],
+        choices:"NO_KEYS",
 
-        trial_duration:500
+        trial_duration:FIXATION_TIME
       },
 
       //////////////////////////////////////////////////
@@ -279,16 +319,10 @@ function makeProcedure(
         stimulus:function(){
 
           const stim =
-            jsPsych
-            .evaluateTimelineVariable(
-              'stimulus'
-            );
+            jsPsych.evaluateTimelineVariable('stimulus');
 
           return `
-          <div style="
-            font-size:70px;
-            letter-spacing:6px;
-          ">
+          <div class="stimulus">
             ${stim}
           </div>
           `;
@@ -296,66 +330,37 @@ function makeProcedure(
 
         choices:['f','j'],
 
-        trial_duration:1500,
+        trial_duration:STIMULUS_TIME,
 
         data:{
 
           phase:phase,
 
           condition:
-            jsPsych.timelineVariable(
-              'condition'
-            ),
+            jsPsych.timelineVariable('condition'),
 
           correct_response:
-            jsPsych.timelineVariable(
-              'correct_response'
-            )
+            jsPsych.timelineVariable('correct_response'),
+
+          stimulus_string:
+            jsPsych.timelineVariable('stimulus')
 
         },
 
         on_finish:function(data){
 
           data.correct =
-
-            data.response ===
-            data.correct_response;
+            data.response === data.correct_response;
         }
-      },
-
-      //////////////////////////////////////////////////
-      // フィードバック
-      //////////////////////////////////////////////////
-
-      {
-        type:
-          jsPsychHtmlKeyboardResponse,
-
-        stimulus:function(){
-
-          const last =
-
-            jsPsych.data.get()
-            .last(1)
-            .values()[0];
-
-          return last.correct
-
-          ? '<div style="font-size:60px;">○</div>'
-
-          : '<div style="font-size:60px;">×</div>';
-
-        },
-
-        choices:[],
-
-        trial_duration:500
       }
 
     ],
 
     timeline_variables:
-      timeline_variables
+      timeline_variables,
+
+    randomize_order:
+      true
 
   };
 
@@ -366,19 +371,16 @@ function makeProcedure(
 //////////////////////////////////////////////////
 
 const practice_trials =
-
   jsPsych.randomization.repeat(
     conditions,
-    4
+    PRACTICE_REPETITIONS
   );
 
 timeline.push(
-
   makeProcedure(
     practice_trials,
     'practice'
   )
-
 );
 
 //////////////////////////////////////////////////
@@ -392,33 +394,32 @@ timeline.push({
   stimulus:function(){
 
     const acc =
-
       jsPsych.data.get()
-      .filter({
-        phase:'practice'
-      })
+      .filter({phase:'practice'})
       .select('correct')
       .mean();
 
     return `
 
-      <h2>練習終了</h2>
+      <div class="instruction">
+        <h2>練習終了</h2>
 
-      <p>
-      正答率:
-      ${(acc*100).toFixed(1)}%
-      </p>
+        <p>
+        練習の正答率：
+        ${(acc*100).toFixed(1)}%
+        </p>
 
-      <p>
-      本試行を開始します
-      </p>
+        <p>
+        次から本試行を開始します。
+        </p>
 
-      <p>
-      キーを押してください
-      </p>
+        <p>いずれかのキーを押すと本試行を開始します。</p>
+      </div>
 
     `;
-  }
+  },
+
+  choices: "ALL_KEYS"
 
 });
 
@@ -427,19 +428,16 @@ timeline.push({
 //////////////////////////////////////////////////
 
 const test_trials =
-
   jsPsych.randomization.repeat(
     conditions,
-    20
+    TEST_REPETITIONS
   );
 
 timeline.push(
-
   makeProcedure(
     test_trials,
     'test'
   )
-
 );
 
 //////////////////////////////////////////////////
@@ -452,17 +450,22 @@ timeline.push({
 
   stimulus:`
 
-    <h2>終了です</h2>
+    <div class="instruction">
+      <h2>終了です</h2>
 
-    <p>
-    ご協力ありがとうございました
-    </p>
+      <p>
+      ご協力ありがとうございました。
+      </p>
 
-    <p>
-    キーを押してください
-    </p>
+      <p>
+      いずれかのキーを押すと結果画面に進みます。
+      </p>
+    </div>
 
-  `
+  `,
+
+  choices: "ALL_KEYS"
+
 });
 
 //////////////////////////////////////////////////
@@ -474,4 +477,3 @@ jsPsych.run(timeline);
 </script>
 
 </html>
-```
